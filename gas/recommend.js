@@ -1,5 +1,5 @@
 /**
- * '오늘의 메뉴 추천' — 한식 1개·간편식 1개를 추천한다. 액션은 4개로 나뉜다.
+ * '오늘의 메뉴 추천' — 한식 1개·비한식 1개·간편식(아침용) 1개를 추천한다. 액션은 4개로 나뉜다.
  * - recommend.today: Gemini를 호출하지 않고 오늘 이미 저장된 추천만 돌려준다(캐시 조회).
  * - recommend.generate: 실제로 Gemini를 호출하고, 성공하면 오늘 날짜의 기존 행을 지우고
  *   새로 쓴다. 최초 "추천받기" 버튼과 "다른 메뉴" 버튼 모두 이 액션을 쓴다.
@@ -11,15 +11,16 @@
  * 지금은 그라운딩 없이 모델이 가진 지식만으로 추천한다. sources 열은 비워 둔다(향후 그라운딩이
  * 다시 가능해지면 쓸 수 있게 스키마는 그대로 남겨 둠).
  */
-const RECOMMEND_TYPES = ['한식', '간편식'];
+const RECOMMEND_TYPES = ['한식', '비한식', '간편식'];
+const RECOMMEND_COUNT = RECOMMEND_TYPES.length;
 const RECOMMEND_MAX_OUTPUT_TOKENS = 3072;
 const EXCLUDE_WINDOW_DAYS = 30;
 const HISTORY_WINDOW_DAYS = 14;
 
 const RECOMMEND_SCHEMA = {
   type: 'array',
-  minItems: 2,
-  maxItems: 2,
+  minItems: RECOMMEND_COUNT,
+  maxItems: RECOMMEND_COUNT,
   items: {
     type: 'object',
     properties: {
@@ -120,17 +121,20 @@ function requestRecommendations_(excludeMenus) {
   const text = extractText_(apiResponse);
   const items = JSON.parse(text);
 
-  if (!Array.isArray(items) || items.length < 2) {
-    throw new Error('추천 형식이 배열(2개)이 아닙니다.');
+  if (!Array.isArray(items) || items.length < RECOMMEND_COUNT) {
+    throw new Error('추천 형식이 배열(' + RECOMMEND_COUNT + '개)이 아닙니다.');
   }
-  return items.slice(0, 2);
+  return items.slice(0, RECOMMEND_COUNT);
 }
 
 function buildRecommendPrompt_(excludeMenus) {
   const season = getSeasonInfo_();
 
   const lines = [
-    '너는 한국 음식을 추천하는 도우미다. 네가 알고 있는 지식을 바탕으로, 한국에서 평소 즐겨 먹거나 화제가 됐던 메뉴 중 다음 두 가지를 각각 1개씩 추천하라: 1) 한식 메뉴 1개, 2) 아침에 간단히 먹기 좋은 한 접시 메뉴 1개(토스트·샌드위치·죽·오트밀·간단 덮밥 등, 준비와 식사가 빠르고 간단해야 한다).',
+    '너는 한국 음식을 추천하는 도우미다. 네가 알고 있는 지식을 바탕으로, 평소 즐겨 먹거나 화제가 됐던 메뉴 중 다음 세 가지를 각각 1개씩 추천하라: ' +
+      '1) 한식 메뉴 1개, ' +
+      '2) 비한식(양식·중식·일식·동남아 음식 등 한식이 아닌 외국 음식) 메뉴 1개, ' +
+      '3) 아침에 간단히 먹기 좋은 한 접시 메뉴 1개(토스트·샌드위치·죽·오트밀·간단 덮밥 등, 준비와 식사가 빠르고 간단해야 한다).',
     '지금은 ' + season.season + '이다. 가능하면 제철 재료(예: ' + season.example + ' 등)를 살린 메뉴를 추천하라.'
   ];
 
@@ -139,7 +143,7 @@ function buildRecommendPrompt_(excludeMenus) {
   }
 
   lines.push(
-    '각 메뉴마다 다음 정보를 담아라: type("한식" 또는 "간편식"), menu(메뉴명), intro(이 메뉴의 매력 포인트를 한 줄로), ingredients(재료 4~8개 배열), steps(간단 레시피 3~5단계 배열), time(예상 조리시간, 예: "20분"), difficulty("쉬움"/"보통"/"손 많이 감" 중 하나).'
+    '각 메뉴마다 다음 정보를 담아라: type("한식"/"비한식"/"간편식" 중 하나), menu(메뉴명), intro(이 메뉴의 매력 포인트를 한 줄로), ingredients(재료 4~8개 배열), steps(간단 레시피 3~5단계 배열), time(예상 조리시간, 예: "20분"), difficulty("쉬움"/"보통"/"손 많이 감" 중 하나).'
   );
 
   return lines.join('\n');
