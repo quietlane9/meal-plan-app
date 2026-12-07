@@ -1,10 +1,13 @@
 <!DOCTYPE html>
 <html lang="ko">
+<!-- 정적 파일(styles.css/config.js/api.js/app.js) 뒤의 ?v=... 는 캐시 버스팅용.
+     모바일 브라우저가 이 파일들을 꽤 공격적으로 캐시해서, 안 바꾸면 배포 후에도 이전
+     버전이 보일 수 있다. web/ 파일을 고쳐 배포할 때마다 이 값을 전부 새 값으로 바꾼다. -->
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>오늘의 메뉴 추천</title>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=20261207a" />
 </head>
 <body>
   <header class="app-header">오늘의 메뉴 추천</header>
@@ -37,8 +40,8 @@
     <button class="tab-btn" data-screen="settings">설정</button>
   </nav>
 
-  <script src="config.js"></script>
-  <script src="api.js"></script>
-  <script src="app.js"></script>
+  <script src="config.js?v=20261207a"></script>
+  <script src="api.js?v=20261207a"></script>
+  <script src="app.js?v=20261207a"></script>
 </body>
 </html>
