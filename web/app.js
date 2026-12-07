@@ -104,13 +104,13 @@ function startCooldown(seconds, rawMessage) {
   cooldownTimer = setInterval(tick, 1000);
 }
 
-/** 실제 Gemini 호출(검색 그라운딩). 처음 추천받기든 '다른 메뉴'든 이 함수를 쓰며, 오늘 행을 교체한다. */
+/** 실제 Gemini 호출. 처음 추천받기든 '다른 메뉴'든 이 함수를 쓰며, 오늘 행을 교체한다. */
 async function generateRecommendations() {
   const statusEl = document.getElementById('recommend-status');
   const btn = document.getElementById('btn-main-action');
 
   btn.disabled = true;
-  statusEl.textContent = '최근 화제 메뉴를 찾는 중... (검색 포함, 시간이 조금 걸릴 수 있어요)';
+  statusEl.textContent = '메뉴를 추천하는 중...';
 
   try {
     const result = await callApi('recommend.generate', {}, 90000);

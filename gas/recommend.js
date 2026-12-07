@@ -1,14 +1,15 @@
 /**
- * '오늘의 메뉴 추천' — Google 검색 그라운딩으로 최근 화제 메뉴를 받아 한식 1개·간편식 1개를
- * 추천한다. 액션은 4개로 나뉜다.
+ * '오늘의 메뉴 추천' — 한식 1개·간편식 1개를 추천한다. 액션은 4개로 나뉜다.
  * - recommend.today: Gemini를 호출하지 않고 오늘 이미 저장된 추천만 돌려준다(캐시 조회).
  * - recommend.generate: 실제로 Gemini를 호출하고, 성공하면 오늘 날짜의 기존 행을 지우고
  *   새로 쓴다. 최초 "추천받기" 버튼과 "다른 메뉴" 버튼 모두 이 액션을 쓴다.
  * - recommend.rate: 카드의 좋아요/싫어요를 저장한다.
  * - recommend.history: 최근 14일 추천 기록을 돌려준다(화면 하단에 접어서 표시).
  *
- * 한 번의 호출로 한식·간편식 두 개를 함께 받는다(출처 링크는 응답 전체에 걸려 있어 두 카드에
- * 똑같이 붙는다 — 품목별로 따로 받으려면 호출을 두 번 해야 해서 비용·시간이 늘어난다).
+ * 원래는 Google 검색 그라운딩으로 실시간 화제 메뉴를 찾으려 했으나, 무료 등급 계정에서
+ * 그라운딩 자체가 거의 0 한도로 막혀 있는 걸 실측으로 확인해서(gas/gemini.js 상단 주석 참고)
+ * 지금은 그라운딩 없이 모델이 가진 지식만으로 추천한다. sources 열은 비워 둔다(향후 그라운딩이
+ * 다시 가능해지면 쓸 수 있게 스키마는 그대로 남겨 둠).
  */
 const RECOMMEND_TYPES = ['한식', '간편식'];
 const RECOMMEND_MAX_OUTPUT_TOKENS = 3072;
@@ -52,10 +53,10 @@ function actionRecommendToday_() {
 function actionRecommendGenerate_() {
   const today = todayStr_();
   const excludeMenus = getExcludeMenus_(today);
-  const result = requestRecommendations_(excludeMenus);
+  const items = requestRecommendations_(excludeMenus);
 
   deleteRowsByMatch('Recommendations', { date: today });
-  result.items.forEach(item => {
+  items.forEach(item => {
     appendRow('Recommendations', {
       date: today,
       type: item.type,
@@ -65,7 +66,7 @@ function actionRecommendGenerate_() {
       steps: (item.steps || []).join(' / '),
       time: item.time || '',
       difficulty: item.difficulty || '',
-      sources: result.sources.join(', '),
+      sources: '',
       rating: ''
     });
   });
@@ -100,33 +101,25 @@ function getExcludeMenus_(today) {
   return Array.from(new Set(recentMenus.concat(dislikedMenus).filter(Boolean)));
 }
 
-/** 1차 요청이 JSON으로 파싱되지 않으면 "순수 JSON만" 강조한 프롬프트로 한 번만 더 시도한다. */
 function requestRecommendations_(excludeMenus) {
-  let prompt = buildRecommendPrompt_(excludeMenus);
-  let lastErr;
+  const prompt = buildRecommendPrompt_(excludeMenus);
+  const apiResponse = callGeminiJson_(prompt, RECOMMEND_SCHEMA, {
+    temperature: 0.9,
+    maxOutputTokens: RECOMMEND_MAX_OUTPUT_TOKENS
+  });
 
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const apiResponse = callGeminiWithSearch_(prompt, RECOMMEND_SCHEMA, {
-        temperature: 0.9,
-        maxOutputTokens: RECOMMEND_MAX_OUTPUT_TOKENS
-      });
-      const { text, sources } = extractTextAndSources_(apiResponse);
-      const items = parseRecommendJson_(text);
-      return { items: items, sources: sources };
-    } catch (err) {
-      lastErr = err;
-      prompt += '\n\n다시 요청한다: 출력은 반드시 순수 JSON 배열 하나만 써라. 설명 문장, 마크다운 코드블록(```) 없이 JSON만 출력하라.';
-    }
+  const text = extractText_(apiResponse);
+  const items = JSON.parse(text);
+
+  if (!Array.isArray(items) || items.length < 2) {
+    throw new Error('추천 형식이 배열(2개)이 아닙니다.');
   }
-
-  throw new Error('추천 응답을 해석하지 못했습니다: ' + (lastErr ? lastErr.message : ''));
+  return items.slice(0, 2);
 }
 
 function buildRecommendPrompt_(excludeMenus) {
   const lines = [
-    '너는 한국 음식 트렌드를 추천하는 도우미다. Google 검색으로 최근 1~2주 한국 SNS·뉴스에서 많이 언급되는 메뉴를 찾아라.',
-    '다음 두 가지를 각각 1개씩 추천하라: 1) 한식 메뉴 1개, 2) 한 접시로 간단히 먹는 간편식 1개(원팬·덮밥·샌드위치 등).'
+    '너는 한국 음식을 추천하는 도우미다. 네가 알고 있는 지식을 바탕으로, 한국에서 평소 즐겨 먹거나 화제가 됐던 메뉴 중 다음 두 가지를 각각 1개씩 추천하라: 1) 한식 메뉴 1개, 2) 한 접시로 간단히 먹는 간편식 1개(원팬·덮밥·샌드위치 등).'
   ];
 
   if (excludeMenus.length) {
@@ -134,21 +127,8 @@ function buildRecommendPrompt_(excludeMenus) {
   }
 
   lines.push(
-    '각 메뉴마다 다음 정보를 담아라: type("한식" 또는 "간편식"), menu(메뉴명), intro(왜 요즘 화제인지 한 줄), ingredients(재료 4~8개 배열), steps(간단 레시피 3~5단계 배열), time(예상 조리시간, 예: "20분"), difficulty("쉬움"/"보통"/"손 많이 감" 중 하나).',
-    '출력은 반드시 아래 형식의 JSON 배열 하나만 써라. 다른 말이나 마크다운 코드블록 없이 순수 JSON만 출력하라.',
-    '[{"type":"한식","menu":"...","intro":"...","ingredients":["...","..."],"steps":["...","..."],"time":"...","difficulty":"..."},{"type":"간편식","menu":"...","intro":"...","ingredients":["...","..."],"steps":["...","..."],"time":"...","difficulty":"..."}]'
+    '각 메뉴마다 다음 정보를 담아라: type("한식" 또는 "간편식"), menu(메뉴명), intro(이 메뉴의 매력 포인트를 한 줄로), ingredients(재료 4~8개 배열), steps(간단 레시피 3~5단계 배열), time(예상 조리시간, 예: "20분"), difficulty("쉬움"/"보통"/"손 많이 감" 중 하나).'
   );
 
   return lines.join('\n');
-}
-
-function parseRecommendJson_(text) {
-  const fenced = text.match(/```json([\s\S]*?)```/) || text.match(/```([\s\S]*?)```/);
-  const jsonText = (fenced ? fenced[1] : text).trim();
-  const parsed = JSON.parse(jsonText);
-
-  if (!Array.isArray(parsed) || parsed.length < 2) {
-    throw new Error('추천 형식이 배열(2개)이 아닙니다.');
-  }
-  return parsed.slice(0, 2);
 }
