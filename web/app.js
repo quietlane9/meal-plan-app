@@ -73,27 +73,30 @@ let cooldownTimer = null;
  * 429(분당 요청 한도 초과)를 받으면 버튼을 60초간 비활성화한다. 무료 등급 분당 한도가
  * 모델당 2~15건으로 매우 낮아서, 바로 다시 누르면 아직 한도가 안 풀린 모델들에 또 429를
  * 받을 뿐더러 한도를 더 깎아 먹는다.
- * rawMessage(원본 에러 문자열)를 "자세히"로 계속 같이 보여준다 — 예전에는 카운트다운
- * 문구가 매초 상태 영역을 통째로 덮어써서 원문 에러가 바로 사라지는 문제가 있었다.
+ * <details>는 한 번만 그리고, 매초 갱신은 그 바깥의 카운트다운 숫자(span)만 건드린다.
+ * innerHTML을 통째로 매초 다시 쓰면 <details>도 새로 만들어져서 펼쳐도 1초 안에 다시
+ * 닫혀 버리는 문제가 있었다.
  */
 function startCooldown(seconds, rawMessage) {
   const btn = document.getElementById('btn-main-action');
   const statusEl = document.getElementById('recommend-status');
-  const detailsHtml = `<details><summary>자세히</summary>${escapeAttr(rawMessage)}</details>`;
 
   clearInterval(cooldownTimer);
   btn.disabled = true;
   let remaining = seconds;
+
+  statusEl.innerHTML = `<span id="cooldown-text"></span><details><summary>자세히</summary>${escapeAttr(rawMessage)}</details>`;
+  const textEl = document.getElementById('cooldown-text');
 
   const tick = () => {
     if (remaining <= 0) {
       clearInterval(cooldownTimer);
       cooldownTimer = null;
       btn.disabled = false;
-      statusEl.innerHTML = detailsHtml;
+      textEl.textContent = '';
       return;
     }
-    statusEl.innerHTML = `요청이 많아 잠시 제한됐어요. ${remaining}초 후 다시 시도할 수 있어요.${detailsHtml}`;
+    textEl.textContent = `요청이 많아 잠시 제한됐어요. ${remaining}초 후 다시 시도할 수 있어요.`;
     remaining--;
   };
 
