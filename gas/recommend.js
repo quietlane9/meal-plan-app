@@ -45,6 +45,15 @@ function addDaysStr_(dateStr, days) {
   return Utilities.formatDate(d, 'Asia/Seoul', 'yyyy-MM-dd');
 }
 
+/** 현재(한국 시간) 달 기준으로 계절과 제철 재료 예시를 돌려준다. 프롬프트에 제철 재료 힌트로 쓴다. */
+function getSeasonInfo_() {
+  const month = Number(Utilities.formatDate(new Date(), 'Asia/Seoul', 'M'));
+  if (month === 12 || month <= 2) return { season: '겨울', example: '배추, 시금치, 귤, 굴, 대구, 무' };
+  if (month <= 5) return { season: '봄', example: '냉이, 달래, 두릅, 딸기, 주꾸미' };
+  if (month <= 8) return { season: '여름', example: '수박, 오이, 가지, 옥수수, 복숭아' };
+  return { season: '가을', example: '버섯, 단호박, 고구마, 사과, 배' };
+}
+
 function actionRecommendToday_() {
   const today = todayStr_();
   return { recommendations: readRows('Recommendations').filter(r => r.date === today) };
@@ -118,8 +127,11 @@ function requestRecommendations_(excludeMenus) {
 }
 
 function buildRecommendPrompt_(excludeMenus) {
+  const season = getSeasonInfo_();
+
   const lines = [
-    '너는 한국 음식을 추천하는 도우미다. 네가 알고 있는 지식을 바탕으로, 한국에서 평소 즐겨 먹거나 화제가 됐던 메뉴 중 다음 두 가지를 각각 1개씩 추천하라: 1) 한식 메뉴 1개, 2) 한 접시로 간단히 먹는 간편식 1개(원팬·덮밥·샌드위치 등).'
+    '너는 한국 음식을 추천하는 도우미다. 네가 알고 있는 지식을 바탕으로, 한국에서 평소 즐겨 먹거나 화제가 됐던 메뉴 중 다음 두 가지를 각각 1개씩 추천하라: 1) 한식 메뉴 1개, 2) 아침에 간단히 먹기 좋은 한 접시 메뉴 1개(토스트·샌드위치·죽·오트밀·간단 덮밥 등, 준비와 식사가 빠르고 간단해야 한다).',
+    '지금은 ' + season.season + '이다. 가능하면 제철 재료(예: ' + season.example + ' 등)를 살린 메뉴를 추천하라.'
   ];
 
   if (excludeMenus.length) {
