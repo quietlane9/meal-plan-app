@@ -147,7 +147,7 @@ function renderRecommendCards() {
       : '';
 
     return `
-      <div class="recommend-card" data-date="${escapeAttr(r.date)}" data-type="${escapeAttr(r.type)}">
+      <div class="recommend-card" data-date="${escapeAttr(r.date)}" data-type="${escapeAttr(r.type)}" data-batch="${escapeAttr(r.batch_id)}">
         <div class="card-type">${escapeAttr(r.type)}</div>
         <div class="card-menu">${escapeAttr(r.menu)}</div>
         <div class="card-intro">${escapeAttr(r.intro)}</div>
@@ -174,15 +174,15 @@ function renderRecommendCards() {
 
   container.querySelectorAll('.recommend-card').forEach(card => {
     card.querySelectorAll('.rating-btn').forEach(btn2 => {
-      btn2.addEventListener('click', () => rateRecommendation(card.dataset.date, card.dataset.type, btn2.dataset.rating));
+      btn2.addEventListener('click', () => rateRecommendation(card.dataset.date, card.dataset.type, card.dataset.batch, btn2.dataset.rating));
     });
   });
 }
 
-async function rateRecommendation(date, type, rating) {
+async function rateRecommendation(date, type, batchId, rating) {
   try {
-    await callApi('recommend.rate', { date: date, type: type, rating: rating });
-    const item = todayRecommendations.find(r => r.date === date && r.type === type);
+    await callApi('recommend.rate', { date: date, type: type, batch_id: batchId, rating: rating });
+    const item = todayRecommendations.find(r => r.date === date && r.type === type && String(r.batch_id) === String(batchId));
     if (item) item.rating = rating;
     renderRecommendCards();
   } catch (err) {
@@ -200,14 +200,20 @@ async function loadHistory() {
     historyLoaded = true;
 
     list.innerHTML = rows.length
-      ? rows.map(r => `
-        <div class="history-item">
-          <span class="history-date">${escapeAttr(r.date)}</span>
-          <span class="history-type">${escapeAttr(r.type)}</span>
-          <span class="history-menu">${escapeAttr(r.menu)}</span>
-          ${r.rating ? `<span class="history-rating">${escapeAttr(r.rating)}</span>` : ''}
-        </div>
-      `).join('')
+      ? rows.map(r => {
+        // 같은 날 여러 번 받은 걸 구분할 수 있게 batch_id(생성 시각)를 시:분으로 같이 보여준다.
+        const batchTime = r.batch_id
+          ? new Date(Number(r.batch_id)).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
+          : '';
+        return `
+          <div class="history-item">
+            <span class="history-date">${escapeAttr(r.date)}${batchTime ? ' ' + escapeAttr(batchTime) : ''}</span>
+            <span class="history-type">${escapeAttr(r.type)}</span>
+            <span class="history-menu">${escapeAttr(r.menu)}</span>
+            ${r.rating ? `<span class="history-rating">${escapeAttr(r.rating)}</span>` : ''}
+          </div>
+        `;
+      }).join('')
       : '<p class="muted">지난 14일 추천 기록이 없습니다.</p>';
   } catch (err) {
     list.innerHTML = `<p class="muted">${errorHtml(err)}</p>`;

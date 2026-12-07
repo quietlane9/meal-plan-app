@@ -1,10 +1,14 @@
 /**
  * '오늘의 메뉴 추천' — 한식 1개·비한식 1개·간편식(아침용) 1개를 추천한다. 액션은 4개로 나뉜다.
- * - recommend.today: Gemini를 호출하지 않고 오늘 이미 저장된 추천만 돌려준다(캐시 조회).
- * - recommend.generate: 실제로 Gemini를 호출하고, 성공하면 오늘 날짜의 기존 행을 지우고
- *   새로 쓴다. 최초 "추천받기" 버튼과 "다른 메뉴" 버튼 모두 이 액션을 쓴다.
- * - recommend.rate: 카드의 좋아요/싫어요를 저장한다.
- * - recommend.history: 최근 14일 추천 기록을 돌려준다(화면 하단에 접어서 표시).
+ * - recommend.today: Gemini를 호출하지 않고 오늘 날짜의 "가장 최근 배치"만 돌려준다(캐시 조회).
+ * - recommend.generate: 실제로 Gemini를 호출해 새 배치(batch_id = 생성 시각 ms)를 만든다.
+ *   같은 날 여러 번 받아도 이전 배치를 지우지 않고 계속 쌓는다 — 그래서 recommend.history에서
+ *   오늘 안에 여러 번 받은 것도 전부 남는다. 최초 "추천받기" 버튼과 "다른 메뉴" 버튼 모두
+ *   이 액션을 쓰고, 화면에는 항상 방금 만든 배치만 보여준다.
+ * - recommend.rate: 카드의 좋아요/싫어요를 저장한다. 같은 날 같은 type이 여러 배치에 걸쳐
+ *   있을 수 있어 date+type만으로는 어느 배치를 평가하는지 알 수 없다 — batch_id까지 매칭해
+ *   정확히 그 카드의 행만 바꾼다.
+ * - recommend.history: 최근 14일의 모든 배치를 돌려준다(화면 하단에 접어서 표시).
  *
  * 원래는 Google 검색 그라운딩으로 실시간 화제 메뉴를 찾으려 했으나, 무료 등급 계정에서
  * 그라운딩 자체가 거의 0 한도로 막혀 있는 걸 실측으로 확인해서(gas/gemini.js 상단 주석 참고)
@@ -55,17 +59,24 @@ function getSeasonInfo_() {
   return { season: '가을', example: '버섯, 단호박, 고구마, 사과, 배' };
 }
 
+/** date의 행들 중 batch_id가 가장 큰(=가장 최근) 배치만 돌려준다. */
+function latestBatchForDate_(date) {
+  const rows = readRows('Recommendations').filter(r => r.date === date);
+  if (!rows.length) return [];
+  const maxBatch = Math.max(...rows.map(r => Number(r.batch_id) || 0));
+  return rows.filter(r => Number(r.batch_id) === maxBatch);
+}
+
 function actionRecommendToday_() {
-  const today = todayStr_();
-  return { recommendations: readRows('Recommendations').filter(r => r.date === today) };
+  return { recommendations: latestBatchForDate_(todayStr_()) };
 }
 
 function actionRecommendGenerate_() {
   const today = todayStr_();
   const excludeMenus = getExcludeMenus_(today);
   const items = requestRecommendations_(excludeMenus);
+  const batchId = Date.now();
 
-  deleteRowsByMatch('Recommendations', { date: today });
   items.forEach(item => {
     appendRow('Recommendations', {
       date: today,
@@ -77,28 +88,34 @@ function actionRecommendGenerate_() {
       time: item.time || '',
       difficulty: item.difficulty || '',
       sources: '',
-      rating: ''
+      rating: '',
+      batch_id: batchId
     });
   });
 
-  return { recommendations: readRows('Recommendations').filter(r => r.date === today) };
+  return { recommendations: latestBatchForDate_(today) };
 }
 
 function actionRecommendRate_(body) {
   const date = body.date;
   const type = body.type;
+  const batchId = body.batch_id;
   const rating = body.rating;
-  if (!date || !type || !rating) throw new Error('date, type, rating이 필요합니다.');
+  if (!date || !type || !batchId || !rating) throw new Error('date, type, batch_id, rating이 필요합니다.');
 
-  upsertByMatch('Recommendations', { date: date, type: type }, { rating: rating });
+  upsertByMatch('Recommendations', { date: date, type: type, batch_id: batchId }, { rating: rating });
   return { ok: true };
 }
 
+/** 최근 14일의 모든 배치를 날짜·배치 최신순으로 돌려준다(하루에 여러 번 받은 것도 전부 포함). */
 function actionRecommendHistory_() {
   const cutoff = addDaysStr_(todayStr_(), -HISTORY_WINDOW_DAYS);
   const rows = readRows('Recommendations')
     .filter(r => r.date >= cutoff)
-    .sort((a, b) => (a.date === b.date ? 0 : (a.date > b.date ? -1 : 1)));
+    .sort((a, b) => {
+      if (a.date !== b.date) return a.date > b.date ? -1 : 1;
+      return (Number(b.batch_id) || 0) - (Number(a.batch_id) || 0);
+    });
   return { recommendations: rows };
 }
 

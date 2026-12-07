@@ -1,10 +1,10 @@
 /**
- * 탭 자동 생성, 읽기, 매칭 기반 upsert/삭제, append. schema.js의 SCHEMA만 참조한다.
+ * 탭 자동 생성, 읽기, 매칭 기반 upsert, append. schema.js의 SCHEMA만 참조한다.
  *
  * 날짜 처리: Recommendations.date처럼 'yyyy-MM-dd' 문자열로 쓰고 비교하는 열은 구글시트가
- * 자동으로 Date로 바꿔버리면 문자열 비교(===)와 매칭(upsertByMatch/deleteRowsByMatch)이
- * 전부 깨진다. 그래서 (1) 그런 열은 ensureSheet_에서 서식을 텍스트('@')로 미리 지정해 두고,
- * (2) 그래도 이미 Date로 들어간 값은 읽거나 비교할 때 normalizeDateValue_로 되돌린다.
+ * 자동으로 Date로 바꿔버리면 문자열 비교(===)와 매칭(upsertByMatch)이 전부 깨진다. 그래서
+ * (1) 그런 열은 ensureSheet_에서 서식을 텍스트('@')로 미리 지정해 두고, (2) 그래도 이미
+ * Date로 들어간 값은 읽거나 비교할 때 normalizeDateValue_로 되돌린다.
  */
 
 function normalizeDateValue_(v) {
@@ -123,29 +123,4 @@ function upsertByMatch(name, matchFields, record) {
   const newRow = cols.map(c => (record[c] !== undefined ? record[c] : ''));
   sheet.appendRow(newRow);
   return { updated: false };
-}
-
-/** matchFields와 일치하는 모든 행을 지운다. 그날 추천을 다시 생성하기 전 기존 행을 비울 때 쓴다. */
-function deleteRowsByMatch(name, matchFields) {
-  const def = SCHEMA[name];
-  const sheet = ensureSheet_(name);
-  const cols = def.columns;
-  const lastRow = sheet.getLastRow();
-  if (lastRow < 2) return 0;
-
-  const values = sheet.getRange(2, 1, lastRow - 1, cols.length).getValues();
-  let deleted = 0;
-  for (let i = values.length - 1; i >= 0; i--) {
-    const row = values[i];
-    const matches = Object.keys(matchFields).every(key => {
-      const idx = cols.indexOf(key);
-      if (idx === -1) return false;
-      return String(normalizeDateValue_(row[idx])) === String(normalizeDateValue_(matchFields[key]));
-    });
-    if (matches) {
-      sheet.deleteRow(i + 2);
-      deleted++;
-    }
-  }
-  return deleted;
 }

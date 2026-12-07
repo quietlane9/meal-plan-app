@@ -17,7 +17,11 @@
  */
 const SCHEMA = {
   Recommendations: {
-    columns: ['date', 'type', 'menu', 'intro', 'ingredients', 'steps', 'time', 'difficulty', 'sources', 'rating'],
+    // batch_id: 한 번의 recommend.generate 호출(=한 번의 '추천받기'/'다른 메뉴')을 식별하는
+    // 생성 시각(ms, 숫자). 같은 날 여러 번 받아도 지우지 않고 계속 쌓아서, batch_id로
+    // "오늘의 최신 추천"과 "지난 모든 추천"을 구분한다. 숫자라 시트가 날짜로 오인해
+    // 자동 변환할 위험이 없어 date 열과 달리 별도 정규화가 필요 없다.
+    columns: ['date', 'type', 'menu', 'intro', 'ingredients', 'steps', 'time', 'difficulty', 'sources', 'rating', 'batch_id'],
     dateColumns: ['date'],
     textDateColumns: ['date']
   }
