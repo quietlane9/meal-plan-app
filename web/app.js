@@ -73,10 +73,13 @@ let cooldownTimer = null;
  * 429(분당 요청 한도 초과)를 받으면 버튼을 60초간 비활성화한다. 무료 등급 분당 한도가
  * 모델당 2~15건으로 매우 낮아서, 바로 다시 누르면 아직 한도가 안 풀린 모델들에 또 429를
  * 받을 뿐더러 한도를 더 깎아 먹는다.
+ * rawMessage(원본 에러 문자열)를 "자세히"로 계속 같이 보여준다 — 예전에는 카운트다운
+ * 문구가 매초 상태 영역을 통째로 덮어써서 원문 에러가 바로 사라지는 문제가 있었다.
  */
-function startCooldown(seconds) {
+function startCooldown(seconds, rawMessage) {
   const btn = document.getElementById('btn-main-action');
   const statusEl = document.getElementById('recommend-status');
+  const detailsHtml = `<details><summary>자세히</summary>${escapeAttr(rawMessage)}</details>`;
 
   clearInterval(cooldownTimer);
   btn.disabled = true;
@@ -87,10 +90,10 @@ function startCooldown(seconds) {
       clearInterval(cooldownTimer);
       cooldownTimer = null;
       btn.disabled = false;
-      statusEl.textContent = '';
+      statusEl.innerHTML = detailsHtml;
       return;
     }
-    statusEl.textContent = `요청이 많아 잠시 제한됐어요. ${remaining}초 후 다시 시도할 수 있어요.`;
+    statusEl.innerHTML = `요청이 많아 잠시 제한됐어요. ${remaining}초 후 다시 시도할 수 있어요.${detailsHtml}`;
     remaining--;
   };
 
@@ -113,10 +116,10 @@ async function generateRecommendations() {
     statusEl.textContent = '완료';
     btn.disabled = false;
   } catch (err) {
-    statusEl.innerHTML = errorHtml(err);
     if (/429|quota|rate limit/i.test(err.message)) {
-      startCooldown(60);
+      startCooldown(60, err.message);
     } else {
+      statusEl.innerHTML = errorHtml(err);
       btn.disabled = false;
     }
   }
