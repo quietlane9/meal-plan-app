@@ -3,125 +3,26 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>주간 식단 앱</title>
+  <title>오늘의 메뉴 추천</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <header class="app-header">주간 식단 앱</header>
+  <header class="app-header">오늘의 메뉴 추천</header>
 
   <main>
-    <section id="screen-plan" class="screen active">
-      <label class="field">
-        주 시작일(월요일)
-        <input id="week-start" type="date" />
-      </label>
-      <label class="checkbox-field">
-        <input id="opt-only-future" type="checkbox" checked />
-        오늘 이후만 다시 짜기(지난 날과 먹음·외식 칸은 그대로 둠)
-      </label>
+    <section id="screen-recommend" class="screen active">
+      <div id="recommend-status" class="muted"></div>
+      <div id="recommend-cards" class="recommend-cards"></div>
+      <button id="btn-main-action" class="btn-primary">오늘의 메뉴 추천받기</button>
 
-      <button id="btn-generate-plan" class="btn-primary">이번 주 식단 만들기</button>
-
-      <div id="plan-status" class="muted"></div>
-
-      <table id="plan-grid" class="plan-grid"></table>
-
-      <div id="plan-detail" class="plan-detail hidden"></div>
-
-      <h3 class="section-title">장보기 목록</h3>
-      <div id="shopping-list" class="shopping-list"></div>
-
-      <h3 class="section-title">가벼운 한 끼</h3>
-      <button id="btn-light-options" class="btn-secondary">가벼운 한 끼 추천받기</button>
-      <div id="light-options" class="light-options"></div>
-    </section>
-
-    <section id="screen-upload" class="screen">
-      <div class="privacy-warning">
-        ⚠️ 주소·이름·전화번호·카드번호가 보이면 잘라서 올리세요.
-      </div>
-
-      <label class="field">
-        업로드 종류
-        <select id="upload-type">
-          <option value="자주구매">자주구매</option>
-          <option value="주문내역">주문내역</option>
-          <option value="영수증">종이 영수증</option>
-        </select>
-      </label>
-
-      <label class="field">
-        이미지 선택 (여러 장)
-        <input id="file-input" type="file" accept="image/*" multiple />
-      </label>
-
-      <div id="file-summary" class="muted"></div>
-
-      <button id="btn-extract" class="btn-primary" disabled>추출 시작</button>
-
-      <div id="progress" class="muted"></div>
-      <div id="failed-batches" class="failed-batches"></div>
-
-      <div id="review-list" class="review-list"></div>
-
-      <div id="review-actions" class="review-actions hidden">
-        <button id="btn-merge-selected" class="btn-secondary">선택한 품목 합치기</button>
-        <button id="btn-save" class="btn-primary">검수 완료 · 저장</button>
-      </div>
-
-      <div id="save-result" class="muted"></div>
-    </section>
-
-    <section id="screen-inventory" class="screen">
-      <div class="storage-tabs">
-        <button class="storage-tab-btn active" data-storage="냉장">냉장</button>
-        <button class="storage-tab-btn" data-storage="냉동">냉동</button>
-        <button class="storage-tab-btn" data-storage="실온">실온</button>
-      </div>
-      <div id="inventory-list" class="inventory-list"></div>
+      <h3 class="section-title">지난 추천 (최근 14일)</h3>
+      <details id="history-details">
+        <summary>펼쳐보기</summary>
+        <div id="history-list" class="history-list"></div>
+      </details>
     </section>
 
     <section id="screen-settings" class="screen">
-      <h3 class="section-title">식단 설정</h3>
-
-      <label class="field">
-        식구 수
-        <input id="setting-headcount" type="number" min="1" />
-      </label>
-
-      <div class="field">
-        끼니별 인원(평일)
-        <div class="field-row">
-          <input id="setting-weekday-breakfast" type="number" min="0" placeholder="아침" />
-          <input id="setting-weekday-lunch" type="number" min="0" placeholder="점심" />
-          <input id="setting-weekday-dinner" type="number" min="0" placeholder="저녁" />
-        </div>
-      </div>
-
-      <div class="field">
-        끼니별 인원(주말)
-        <div class="field-row">
-          <input id="setting-weekend-breakfast" type="number" min="0" placeholder="아침" />
-          <input id="setting-weekend-lunch" type="number" min="0" placeholder="점심" />
-          <input id="setting-weekend-dinner" type="number" min="0" placeholder="저녁" />
-        </div>
-      </div>
-
-      <label class="field">
-        빼고 싶은 음식(쉼표로 구분)
-        <input id="setting-exclude" type="text" placeholder="예: 가지, 고수" />
-      </label>
-
-      <label class="field">
-        규칙(한 줄에 하나씩)
-        <textarea id="setting-rules" rows="4" placeholder="예: 밀키트 주 3회 이하"></textarea>
-      </label>
-
-      <button id="btn-save-settings" class="btn-primary">설정 저장</button>
-      <div id="settings-save-result" class="muted"></div>
-
-      <hr class="divider" />
-
       <label class="field">
         접속 토큰(ACCESS_TOKEN)
         <input id="token-input" type="password" placeholder="GAS Script Properties의 ACCESS_TOKEN과 동일하게" />
@@ -132,17 +33,11 @@
   </main>
 
   <nav class="tabbar">
-    <button class="tab-btn active" data-screen="plan">식단</button>
-    <button class="tab-btn" data-screen="upload">업로드</button>
-    <button class="tab-btn" data-screen="inventory">재고</button>
+    <button class="tab-btn active" data-screen="recommend">추천</button>
     <button class="tab-btn" data-screen="settings">설정</button>
   </nav>
 
   <script src="config.js"></script>
-  <script src="lib/itemKey.js"></script>
-  <script src="lib/merge.js"></script>
-  <script src="lib/rules.js"></script>
-  <script src="image.js"></script>
   <script src="api.js"></script>
   <script src="app.js"></script>
 </body>
