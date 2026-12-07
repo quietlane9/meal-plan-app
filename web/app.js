@@ -67,6 +67,37 @@ async function loadToday() {
   }
 }
 
+let cooldownTimer = null;
+
+/**
+ * 429(분당 요청 한도 초과)를 받으면 버튼을 60초간 비활성화한다. 무료 등급 분당 한도가
+ * 모델당 2~15건으로 매우 낮아서, 바로 다시 누르면 아직 한도가 안 풀린 모델들에 또 429를
+ * 받을 뿐더러 한도를 더 깎아 먹는다.
+ */
+function startCooldown(seconds) {
+  const btn = document.getElementById('btn-main-action');
+  const statusEl = document.getElementById('recommend-status');
+
+  clearInterval(cooldownTimer);
+  btn.disabled = true;
+  let remaining = seconds;
+
+  const tick = () => {
+    if (remaining <= 0) {
+      clearInterval(cooldownTimer);
+      cooldownTimer = null;
+      btn.disabled = false;
+      statusEl.textContent = '';
+      return;
+    }
+    statusEl.textContent = `요청이 많아 잠시 제한됐어요. ${remaining}초 후 다시 시도할 수 있어요.`;
+    remaining--;
+  };
+
+  tick();
+  cooldownTimer = setInterval(tick, 1000);
+}
+
 /** 실제 Gemini 호출(검색 그라운딩). 처음 추천받기든 '다른 메뉴'든 이 함수를 쓰며, 오늘 행을 교체한다. */
 async function generateRecommendations() {
   const statusEl = document.getElementById('recommend-status');
@@ -80,10 +111,14 @@ async function generateRecommendations() {
     todayRecommendations = result.recommendations || [];
     renderRecommendCards();
     statusEl.textContent = '완료';
+    btn.disabled = false;
   } catch (err) {
     statusEl.innerHTML = errorHtml(err);
-  } finally {
-    btn.disabled = false;
+    if (/429|quota|rate limit/i.test(err.message)) {
+      startCooldown(60);
+    } else {
+      btn.disabled = false;
+    }
   }
 }
 

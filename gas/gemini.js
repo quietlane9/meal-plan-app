@@ -7,18 +7,20 @@
  *   (recommend.js)이 텍스트에서 JSON을 직접 파싱하므로, 어느 경로로 성공하든 결과는 같다.
  * - GEMINI_MODEL은 모델 하나(문자열) 또는 여러 개(쉼표 목록 "a,b" 또는 JSON 배열 '["a","b"]')로
  *   둘 수 있다. 앞에서부터 최대 MAX_FALLBACK_MODELS개까지 순서대로 시도한다.
- * - 429(한도 초과)는 같은 요청을 1초 쉬고 한 번만 재시도한다. 503(과부하)은 재시도 없이 바로
- *   다음 모델로 넘어간다. 무료 등급은 몰리는 시간대에 503이 흔한데, 이건 구글 쪽 처리 지연이라
- *   모델을 여러 개 등록해 두는 것 외에는 코드로 고칠 수 없다.
- * - 전체 호출(모델·재시도 통틀어)은 TOTAL_TIME_BUDGET_MS 안에 끝나야 하며, 넘으면 더 시도하지
+ * - 429(분당 요청 한도 초과)와 503(과부하) 모두 같은 모델로 재시도하지 않고 바로 다음 모델로
+ *   넘어간다. 무료 등급의 분당 요청 한도(RPM)가 모델에 따라 2~15건으로 매우 낮아서(AI Studio
+ *   "Gemini API 비율 제한" 페이지에서 실측), 짧은 대기 후 같은 모델을 다시 두드리는 건 거의
+ *   항상 다시 429를 받을 뿐더러 그 모델의 이미 빠듯한 분당 한도를 더 깎아 먹는다.
+ * - 기본 목록은 분당 한도가 더 넉넉한 Lite 계열을 앞에 둔다(실측: *-flash-lite류 15 RPM,
+ *   일반 *-flash류 5 RPM 전후).
+ * - 전체 호출(모델 폴백 전체)은 TOTAL_TIME_BUDGET_MS 안에 끝나야 하며, 넘으면 더 시도하지
  *   않고 바로 실패를 던진다(UrlFetchApp은 중간에 끊을 수 없어 이미 보낸 요청이 느리면 못 지킬 수 있음).
- * - 모델명·입력 문자수·소요시간(ms)·HTTP 코드·usageMetadata 출력 토큰 수를 매 시도마다 console.log로 남긴다.
+ * - 모델명·입력 문자수·소요시간(ms)·HTTP 코드·usageMetadata 출력 토큰 수를 매 요청마다 console.log로 남긴다.
  */
 const MAX_FALLBACK_MODELS = 4;
-const MAX_ATTEMPTS_PER_REQUEST = 2; // 429 재시도 포함 최대 2번(최초 + 1회)
 const TOTAL_TIME_BUDGET_MS = 90000;
 
-const DEFAULT_GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3.1-flash-lite'];
+const DEFAULT_GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
 
 function resolveGeminiModels_() {
   const raw = PropertiesService.getScriptProperties().getProperty('GEMINI_MODEL');
@@ -111,52 +113,37 @@ function performSearchRequest_(model, apiKey, promptText, schema, options, deadl
     muteHttpExceptions: true
   };
 
-  let lastError = '';
-  for (let attempt = 0; attempt < MAX_ATTEMPTS_PER_REQUEST; attempt++) {
-    if (Date.now() >= deadline) throwHttp_(0, '전체 시간 상한 초과');
+  if (Date.now() >= deadline) throwHttp_(0, '전체 시간 상한 초과');
 
-    console.log(
-      'Gemini 요청 — 모델: ' + model +
-      ', 시도: ' + (attempt + 1) + '/' + MAX_ATTEMPTS_PER_REQUEST +
-      ', 입력 문자수: ' + inputChars + ', schema: ' + (schema ? '사용' : '미사용')
-    );
+  console.log('Gemini 요청 — 모델: ' + model + ', 입력 문자수: ' + inputChars + ', schema: ' + (schema ? '사용' : '미사용'));
 
-    const start = Date.now();
-    const res = UrlFetchApp.fetch(url, fetchOptions);
-    const code = res.getResponseCode();
-    const elapsed = Date.now() - start;
-    const bodyText = res.getContentText();
+  const start = Date.now();
+  const res = UrlFetchApp.fetch(url, fetchOptions);
+  const code = res.getResponseCode();
+  const elapsed = Date.now() - start;
+  const bodyText = res.getContentText();
 
-    let usage = null;
-    if (code === 200) {
-      try { usage = JSON.parse(bodyText).usageMetadata || null; } catch (err) { usage = null; }
-    }
-
-    console.log(
-      'Gemini 응답 — 모델: ' + model + ', 소요: ' + elapsed + 'ms, HTTP: ' + code +
-      (usage ? ', 출력토큰: ' + usage.candidatesTokenCount + ', 전체토큰: ' + usage.totalTokenCount : '')
-    );
-
-    if (code === 200) return JSON.parse(bodyText);
-
-    if (code === 400) {
-      console.log('Gemini 400 요청 본문 — generationConfig: ' + JSON.stringify(generationConfig) + ', tools: ' + JSON.stringify(payload.tools));
-      throwHttp_(400, '호출 실패(400): ' + bodyText);
-    }
-
-    if (code === 429) {
-      lastError = bodyText;
-      const hasRetryLeft = attempt < MAX_ATTEMPTS_PER_REQUEST - 1;
-      if (hasRetryLeft && Date.now() + 1000 < deadline) Utilities.sleep(1000);
-      continue;
-    }
-
-    if (code === 503) throwHttp_(503, '호출 실패(503): ' + bodyText);
-
-    throwHttp_(code, '호출 실패(' + code + '): ' + bodyText);
+  let usage = null;
+  if (code === 200) {
+    try { usage = JSON.parse(bodyText).usageMetadata || null; } catch (err) { usage = null; }
   }
 
-  throwHttp_(429, '재시도 초과: ' + lastError);
+  console.log(
+    'Gemini 응답 — 모델: ' + model + ', 소요: ' + elapsed + 'ms, HTTP: ' + code +
+    (usage ? ', 출력토큰: ' + usage.candidatesTokenCount + ', 전체토큰: ' + usage.totalTokenCount : '')
+  );
+
+  if (code === 200) return JSON.parse(bodyText);
+
+  if (code === 400) {
+    console.log('Gemini 400 요청 본문 — generationConfig: ' + JSON.stringify(generationConfig) + ', tools: ' + JSON.stringify(payload.tools));
+    throwHttp_(400, '호출 실패(400): ' + bodyText);
+  }
+
+  if (code === 429) throwHttp_(429, '호출 실패(429): ' + bodyText);
+  if (code === 503) throwHttp_(503, '호출 실패(503): ' + bodyText);
+
+  throwHttp_(code, '호출 실패(' + code + '): ' + bodyText);
 }
 
 /** 응답 후보에서 텍스트(여러 parts 합침)와 groundingMetadata의 출처 링크(최대 2개)를 뽑는다. */
